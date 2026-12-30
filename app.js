@@ -1,4 +1,4 @@
-import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js';
+import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js?v=3';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('status').textContent = msg; };
