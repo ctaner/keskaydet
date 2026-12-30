@@ -30,3 +30,4 @@ button[aria-pressed="true"]{background:#1d4f91;border-color:var(--acc)}
 progress{width:100%}
 #status{color:#ffd33d;min-height:1.5em}
 #preview{touch-action:none;cursor:grab;user-select:none}
+#meter{display:flex;gap:10px;align-items:center;margin-top:8px}#level{flex:1;height:16px}

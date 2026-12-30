@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KesKaydet — Ekran, Kamera ve Ses Kaydedici</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
 </head>
 <body>
@@ -31,9 +31,9 @@
     <div class="row">
       <label>Kamera zoom <input type="range" id="camZoom" min="1" max="4" step="0.05" value="1"> <span id="zoomText">1.0×</span></label>
       <button id="zoomReset">Zoom sıfırla</button>
-      <button id="camTestBtn">📷 Kamerayı önizle</button>
     </div>
     <div class="row">
+      <button id="previewBtn">👁 Önizle</button>
       <button id="startBtn" class="primary">● Kaydı başlat</button>
       <button id="pauseBtn" disabled>Duraklat</button>
       <button id="markBtn" disabled>✂ Kesme noktası (Ctrl+B)</button>
@@ -43,6 +43,7 @@
     </div>
     <p class="hint">Sistem sesi için paylaşım penceresinde “Sesi de paylaş” kutusunu işaretleyin. Başka bir pencerede çalışırken kesme noktası koymak için <b>yüzen kontrol panelini</b> açıp ona tıklayın; web sayfaları arka plandayken klavye kısayolu alamaz.</p>
     <div id="preview" hidden title="Zoom: fare tekerleği · Kadraj: sürükleyin"></div>
+    <label id="meter" hidden>🎙 Ses seviyesi <meter id="level" min="0" max="1" low="0.15" high="0.9" optimum="0.5" value="0"></meter></label>
     <p class="hint">veya elinizdeki bir videoyu kesin: <input type="file" id="fileInput" accept="video/*"></p>
   </section>
 
@@ -77,6 +78,6 @@
   </section>
   <p id="status" role="status"></p>
 </main>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

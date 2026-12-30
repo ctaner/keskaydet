@@ -1,4 +1,4 @@
-import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js?v=3';
+import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js?v=4';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('status').textContent = msg; };
@@ -41,38 +41,8 @@ $('preview').addEventListener('pointerdown', e => {
   box.onpointerup = box.onpointercancel = () => { box.onpointermove = null; };
 });
 
-// Kayda başlamadan kadrajı ayarlamak için önizleme.
-let camTest = null;
-function stopCamTest() {
-  if (!camTest) return;
-  camTest.stop(); camTest = null;
-  $('preview').hidden = true; $('preview').replaceChildren();
-  $('camTestBtn').textContent = '📷 Kamerayı önizle';
-}
-async function toggleCamTest() {
-  if (camTest) return stopCamTest();
-  if (rec || starting) return;
-  $('camTestBtn').disabled = true;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints() });
-    let done = () => stream.getTracks().forEach(t => t.stop());
-    try {
-      const c = compose(null, await videoFor(stream));
-      if (rec || starting) { c.stop(); c.track.stop(); return done(); }
-      camTest = { stop: () => { c.stop(); c.track.stop(); done(); } };
-      $('preview').replaceChildren(c.canvas); $('preview').hidden = false;
-      $('camTestBtn').textContent = 'Önizlemeyi kapat';
-      listDevices();
-    } catch (e) { done(); throw e; }
-  } catch (e) {
-    status('Kamera açılamadı: ' + e.message);
-  } finally { $('camTestBtn').disabled = !!rec; }
-}
-$('camTestBtn').onclick = toggleCamTest;
-
 const deviceChoice = id => $(id).value ? { deviceId: { exact: $(id).value } } : {};
 const cameraConstraints = () => ({ ...deviceChoice('camDevice'), width: { ideal: 1920 }, height: { ideal: 1080 } });
-$('camDevice').onchange = () => { if (camTest) { stopCamTest(); toggleCamTest(); } };
 
 /* ---------- Kayıt ---------- */
 let rec = null;            // etkin kayıt oturumu
@@ -147,29 +117,41 @@ function compose(screen, camera) {
   return { canvas, track, stop: ticker(draw, 1000 / 30) };
 }
 
-async function start() {
-  if (starting || rec || exporting) return;
-  const want = { screen: $('useScreen').checked, camera: $('useCamera').checked, mic: $('useMic').checked, system: $('useSystem').checked };
-  if (!want.screen && !want.camera) return status('En az ekran veya kamerayı seçin.');
-  if ((unsaved || dirty) && !confirm('İndirilmemiş kayıt silinecek. Devam edilsin mi?')) return;
-  if (!navigator.mediaDevices || !window.MediaRecorder) return status('Bu tarayıcı kayıt yapamıyor. Güncel Chrome veya Edge kullanın.');
-  if (want.screen && !navigator.mediaDevices.getDisplayMedia) return status('Bu cihaz ekran kaydını desteklemiyor (mobil tarayıcılar gibi). “Ekran” seçimini kaldırın.');
-  starting = true; $('startBtn').disabled = true;
-  stopCamTest();
-  const streams = [], cleanups = [];
-  const cleanup = () => { cleanups.forEach(f => f()); streams.forEach(s => s.getTracks().forEach(t => t.stop())); };
+/* ---------- Kaynaklar ve önizleme ---------- */
+let studio = null;           // açık kaynaklar: kayıttan önce önizlenen, kayıtta aynen kullanılan
+
+const wanted = () => ({ screen: $('useScreen').checked, camera: $('useCamera').checked, mic: $('useMic').checked, system: $('useSystem').checked });
+
+function checkSupport(want) {
+  if (!want.screen && !want.camera) return 'En az ekran veya kamerayı seçin.';
+  if (!navigator.mediaDevices || !window.MediaRecorder) return 'Bu tarayıcı kayıt yapamıyor. Güncel Chrome veya Edge kullanın.';
+  if (want.screen && !navigator.mediaDevices.getDisplayMedia) return 'Bu cihaz ekran kaydını desteklemiyor (mobil tarayıcılar gibi). “Ekran” seçimini kaldırın.';
+}
+
+// keep: ayar değişince ekran yeniden sorulmasın diye korunan paylaşım
+async function buildStudio(want, keep) {
+  const own = [], cleanups = [];
+  let display = keep, user;
+  const release = ({ keepDisplay = false } = {}) => {
+    cleanups.splice(0).forEach(f => f());
+    own.forEach(s => s.getTracks().forEach(t => t.stop()));
+    if (!keepDisplay) display?.getTracks().forEach(t => t.stop());
+  };
   try {
-    let display, user;
-    if (want.screen) {
+    if (want.screen && !display) {
       display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: want.system });
-      streams.push(display);
+      // tarayıcının "paylaşımı durdur" düğmesi
+      display.getVideoTracks()[0].addEventListener('ended', () => {
+        if (rec && rec.display === display) stop();
+        else if (studio?.display === display) closeStudio();
+      });
     }
     if (want.camera || want.mic) {
       user = await navigator.mediaDevices.getUserMedia({
         video: want.camera ? cameraConstraints() : false,
         audio: want.mic ? { ...deviceChoice('micDevice'), echoCancellation: true, noiseSuppression: true } : false,
       });
-      streams.push(user);
+      own.push(user);
       listDevices();
     }
 
@@ -178,24 +160,100 @@ async function start() {
       const screenV = display && await videoFor(display);
       const camV = await videoFor(new MediaStream(user.getVideoTracks()));
       const c = compose(screenV, camV);
-      cleanups.push(c.stop);
-      streams.push(new MediaStream([c.track]));
+      cleanups.push(c.stop, () => c.track.stop());
       videoTrack = c.track; visual = c.canvas;
     } else {
       videoTrack = display.getVideoTracks()[0];
       visual = await videoFor(display);
     }
 
-    const audioTracks = [...(display?.getAudioTracks() ?? []), ...(user?.getAudioTracks() ?? [])];
-    const tracks = [videoTrack];
-    if (audioTracks.length) {
+    let audioTracks = [];
+    const inputs = [...(display?.getAudioTracks() ?? []), ...(user?.getAudioTracks() ?? [])];
+    if (inputs.length) {
       const ac = new AudioContext({ sampleRate: 48000 });
       cleanups.push(() => ac.close());
-      const dest = ac.createMediaStreamDestination();
-      audioTracks.forEach(t => ac.createMediaStreamSource(new MediaStream([t])).connect(dest));
+      const dest = ac.createMediaStreamDestination(), analyser = ac.createAnalyser();
+      for (const t of inputs) {
+        const node = ac.createMediaStreamSource(new MediaStream([t]));
+        node.connect(dest); node.connect(analyser);
+      }
       await ac.resume();
-      tracks.push(...dest.stream.getAudioTracks());
+      audioTracks = dest.stream.getAudioTracks();
+      const data = new Float32Array(analyser.fftSize);
+      cleanups.push(ticker(() => {
+        analyser.getFloatTimeDomainData(data);
+        $('level').value = Math.sqrt(data.reduce((m, v) => Math.max(m, Math.abs(v)), 0));
+      }, 100));
     }
+    return { want, display, videoTrack, visual, audioTracks, release };
+  } catch (e) {
+    release({ keepDisplay: !!keep });
+    throw e;
+  }
+}
+
+function showStudio(s) {
+  $('preview').replaceChildren(s.visual); $('preview').hidden = false;
+  if (s.visual.tagName === 'VIDEO') s.visual.play();
+  $('meter').hidden = !s.audioTracks.length;
+}
+function hideStudio() {
+  $('preview').hidden = true; $('preview').replaceChildren();
+  $('meter').hidden = true; $('level').value = 0;
+}
+function closeStudio() {
+  studio?.release(); studio = null;
+  hideStudio();
+  $('previewBtn').textContent = '👁 Önizle';
+}
+
+async function openStudio(keep) {
+  const want = wanted(), problem = checkSupport(want);
+  if (problem) return status(problem);
+  starting = true; $('startBtn').disabled = $('previewBtn').disabled = true;
+  try {
+    studio = await buildStudio(want, keep);
+    pausePlayer();
+    showStudio(studio);
+    $('previewBtn').textContent = '✕ Önizlemeyi kapat';
+    status('Önizleme: kayıtta tam olarak bu görüntü alınacak. Hazır olunca “Kaydı başlat”a basın.');
+  } catch (e) {
+    keep?.getTracks().forEach(t => t.stop());
+    closeStudio();
+    status(e.name === 'NotAllowedError' ? 'İzin verilmedi veya paylaşım iptal edildi.' : 'Önizleme açılamadı: ' + e.message);
+  } finally { starting = false; $('startBtn').disabled = $('previewBtn').disabled = false; }
+}
+
+$('previewBtn').onclick = () => { if (!rec && !starting && !exporting) { if (studio) { closeStudio(); status(''); } else openStudio(); } };
+
+// Ayar değişince önizlemeyi yenile.
+for (const id of ['useScreen', 'useCamera', 'useMic', 'useSystem', 'micDevice', 'camDevice']) {
+  $(id).addEventListener('change', () => {
+    if (!studio || rec || starting) return;
+    const old = studio, want = wanted();
+    const keep = want.screen && want.system === old.want.system ? old.display : undefined;
+    studio = null;
+    old.release({ keepDisplay: !!keep });
+    hideStudio();
+    $('previewBtn').textContent = '👁 Önizle';
+    // yeni ekran seçimi gerekiyorsa tarayıcı tıklama ister; o durumda "Önizle"ye yeniden basılır
+    if (!want.screen || keep) openStudio(keep);
+    else status('Ayar değişti. Ekranı yeniden seçmek için “Önizle”ye basın.');
+  });
+}
+
+async function start() {
+  if (starting || rec || exporting) return;
+  const want = wanted(), problem = checkSupport(want);
+  if (problem) return status(problem);
+  if ((unsaved || dirty) && !confirm('İndirilmemiş kayıt silinecek. Devam edilsin mi?')) return;
+  starting = true; $('startBtn').disabled = $('previewBtn').disabled = true;
+  let src = studio;
+  studio = null;
+  const cleanup = () => { src?.release(); hideStudio(); };
+  try {
+    src ??= await buildStudio(want);
+    const tracks = [src.videoTrack, ...src.audioTracks];
 
     const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
       .find(m => MediaRecorder.isTypeSupported(m));
@@ -203,36 +261,33 @@ async function start() {
     const chunks = [];
     recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
 
-    const session = { recorder, marks: [], elapsed: 0, since: performance.now() };
+    const session = { recorder, marks: [], elapsed: 0, since: performance.now(), display: src.display };
     session.now = () => (session.elapsed + (session.since ? performance.now() - session.since : 0)) / 1000;
     recorder.onstop = async () => {
       const duration = session.now();
-      cleanup(); cleanups.length = 0;
+      cleanup();
       session.stopTimer();
       session.pip?.close();
       rec = null; setRecordingUI(false);
-      $('preview').hidden = true; $('preview').replaceChildren();
       const blob = new Blob(chunks, { type: recorder.mimeType });
       if (!blob.size) return status('Kayıt boş.');
       unsaved = true;
       await openEditor(blob, session.marks, duration);
     };
     recorder.onerror = e => { status('Kayıt hatası: ' + (e.error?.message ?? 'bilinmiyor')); stop(); };
-    display?.getVideoTracks()[0].addEventListener('ended', stop);
-
     recorder.start(1000);
     session.since = performance.now();
     session.stopTimer = ticker(updateTimer, 100);
     rec = session;
     pausePlayer();
     $('editor').hidden = true;
-    $('preview').replaceChildren(visual); $('preview').hidden = false;
-    if (visual.tagName === 'VIDEO') visual.play();
+    showStudio(src);
+    $('previewBtn').textContent = '👁 Önizle';
     setRecordingUI(true);
     status('Kayıt sürüyor…');
   } catch (e) {
     cleanup();
-    $('startBtn').disabled = false;
+    $('startBtn').disabled = $('previewBtn').disabled = false;
     status(e.name === 'NotAllowedError' ? 'İzin verilmedi veya paylaşım iptal edildi.' : 'Kayıt başlatılamadı: ' + e.message);
   } finally { starting = false; }
 }
@@ -242,7 +297,7 @@ function setRecordingUI(on) {
   for (const id of ['pauseBtn', 'markBtn', 'stopBtn']) $(id).disabled = !on;
   $('floatBtn').disabled = !on || !('documentPictureInPicture' in window);
   for (const id of ['useScreen', 'useCamera', 'useMic', 'useSystem', 'micDevice', 'camDevice', 'fileInput']) $(id).disabled = on;
-  $('camTestBtn').disabled = on;
+  $('previewBtn').disabled = on;
   $('pauseBtn').textContent = 'Duraklat';
 }
 
