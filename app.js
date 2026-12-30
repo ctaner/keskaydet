@@ -1,4 +1,4 @@
-import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js?v=4';
+import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js?v=5';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('status').textContent = msg; };
@@ -61,6 +61,20 @@ async function listDevices() {
   }
 }
 listDevices();
+navigator.mediaDevices?.addEventListener?.('devicechange', listDevices);
+
+// Tarayıcı aygıt adlarını ancak izin verildikten sonra gösterir.
+$('devicesBtn').onclick = async () => {
+  let granted = 0;
+  for (const kind of ['audio', 'video']) {      // biri yoksa diğeri yine listelensin
+    try {
+      (await navigator.mediaDevices.getUserMedia({ [kind]: true })).getTracks().forEach(t => t.stop());
+      granted++;
+    } catch (e) { console.warn(e); }
+  }
+  await listDevices();
+  status(granted ? 'Kaynaklar listelendi; kutulardan seçebilirsiniz.' : 'Kamera/mikrofon izni verilmedi veya aygıt bulunamadı.');
+};
 
 async function videoFor(stream) {
   const v = document.createElement('video');
@@ -297,7 +311,7 @@ function setRecordingUI(on) {
   for (const id of ['pauseBtn', 'markBtn', 'stopBtn']) $(id).disabled = !on;
   $('floatBtn').disabled = !on || !('documentPictureInPicture' in window);
   for (const id of ['useScreen', 'useCamera', 'useMic', 'useSystem', 'micDevice', 'camDevice', 'fileInput']) $(id).disabled = on;
-  $('previewBtn').disabled = on;
+  $('previewBtn').disabled = $('devicesBtn').disabled = on;
   $('pauseBtn').textContent = 'Duraklat';
 }
 
