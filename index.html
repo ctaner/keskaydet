@@ -29,6 +29,11 @@
       <label>Kamera aygıtı <select id="camDevice"><option value="">Varsayılan</option></select></label>
     </div>
     <div class="row">
+      <label>Kamera zoom <input type="range" id="camZoom" min="1" max="4" step="0.05" value="1"> <span id="zoomText">1.0×</span></label>
+      <button id="zoomReset">Zoom sıfırla</button>
+      <button id="camTestBtn">📷 Kamerayı önizle</button>
+    </div>
+    <div class="row">
       <button id="startBtn" class="primary">● Kaydı başlat</button>
       <button id="pauseBtn" disabled>Duraklat</button>
       <button id="markBtn" disabled>✂ Kesme noktası (Ctrl+B)</button>
@@ -37,7 +42,7 @@
       <span id="timer">00:00.0</span>
     </div>
     <p class="hint">Sistem sesi için paylaşım penceresinde “Sesi de paylaş” kutusunu işaretleyin. Başka bir pencerede çalışırken kesme noktası koymak için <b>yüzen kontrol panelini</b> açıp ona tıklayın; web sayfaları arka plandayken klavye kısayolu alamaz.</p>
-    <div id="preview" hidden></div>
+    <div id="preview" hidden title="Zoom: fare tekerleği · Kadraj: sürükleyin"></div>
     <p class="hint">veya elinizdeki bir videoyu kesin: <input type="file" id="fileInput" accept="video/*"></p>
   </section>
 

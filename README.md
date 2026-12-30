@@ -8,6 +8,9 @@ Tarayıcıda ekran + kamera + ses kaydı, iki katmanlı (video + ses) zaman çiz
 3. *Settings → Pages → Deploy from a branch → main / (root) → Save*.
 4. Adres: `https://ctaner.github.io/keskaydet/`
 
+## Kamera zoom
+1×–4× dijital zoom. Kaydırıcı veya önizleme üzerinde fare tekerleği; kadrajı sürükleyerek kaydırın. Kayıt sırasında da değiştirilebilir.
+
 ## Kısayollar
 | Tuş | İşlev |
 |---|---|

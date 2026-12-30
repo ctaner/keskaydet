@@ -4,6 +4,76 @@ const $ = id => document.getElementById(id);
 const status = msg => { $('status').textContent = msg; };
 const fmt = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
+/* ---------- Kamera zoom ---------- */
+let panX = 0.5, panY = 0.5;          // yakınlaştırılmış kadrajın konumu (0–1)
+const zoom = () => Number($('camZoom').value);
+
+function setZoom(value) {
+  $('camZoom').value = value;
+  $('zoomText').textContent = `${zoom().toFixed(1)}×`;
+}
+$('camZoom').oninput = () => setZoom($('camZoom').value);
+$('zoomReset').onclick = () => { panX = panY = 0.5; setZoom(1); };
+
+// Kamerayı zoom ve kadraj ayarına göre kırparak çizer.
+function drawCamera(ctx, v, x, y, w, h) {
+  const sw = v.videoWidth / zoom(), sh = v.videoHeight / zoom();
+  ctx.drawImage(v, (v.videoWidth - sw) * panX, (v.videoHeight - sh) * panY, sw, sh, x, y, w, h);
+}
+
+$('preview').addEventListener('wheel', e => {
+  if (!$('useCamera').checked) return;
+  e.preventDefault();
+  setZoom(zoom() - Math.sign(e.deltaY) * 0.1);
+}, { passive: false });
+$('preview').addEventListener('pointerdown', e => {
+  const box = $('preview');
+  box.setPointerCapture(e.pointerId);
+  let lx = e.clientX, ly = e.clientY;
+  const clamp = v => Math.max(0, Math.min(1, v));
+  box.onpointermove = ev => {
+    if (zoom() > 1) {
+      panX = clamp(panX - (ev.clientX - lx) / (box.clientWidth * (zoom() - 1)));
+      panY = clamp(panY - (ev.clientY - ly) / (box.clientHeight * (zoom() - 1)));
+    }
+    lx = ev.clientX; ly = ev.clientY;
+  };
+  box.onpointerup = box.onpointercancel = () => { box.onpointermove = null; };
+});
+
+// Kayda başlamadan kadrajı ayarlamak için önizleme.
+let camTest = null;
+function stopCamTest() {
+  if (!camTest) return;
+  camTest.stop(); camTest = null;
+  $('preview').hidden = true; $('preview').replaceChildren();
+  $('camTestBtn').textContent = '📷 Kamerayı önizle';
+}
+async function toggleCamTest() {
+  if (camTest) return stopCamTest();
+  if (rec || starting) return;
+  $('camTestBtn').disabled = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints() });
+    let done = () => stream.getTracks().forEach(t => t.stop());
+    try {
+      const c = compose(null, await videoFor(stream));
+      if (rec || starting) { c.stop(); c.track.stop(); return done(); }
+      camTest = { stop: () => { c.stop(); c.track.stop(); done(); } };
+      $('preview').replaceChildren(c.canvas); $('preview').hidden = false;
+      $('camTestBtn').textContent = 'Önizlemeyi kapat';
+      listDevices();
+    } catch (e) { done(); throw e; }
+  } catch (e) {
+    status('Kamera açılamadı: ' + e.message);
+  } finally { $('camTestBtn').disabled = !!rec; }
+}
+$('camTestBtn').onclick = toggleCamTest;
+
+const deviceChoice = id => $(id).value ? { deviceId: { exact: $(id).value } } : {};
+const cameraConstraints = () => ({ ...deviceChoice('camDevice'), width: { ideal: 1920 }, height: { ideal: 1080 } });
+$('camDevice').onchange = () => { if (camTest) { stopCamTest(); toggleCamTest(); } };
+
 /* ---------- Kayıt ---------- */
 let rec = null;            // etkin kayıt oturumu
 let starting = false;
@@ -60,10 +130,14 @@ function compose(screen, camera) {
         const m = canvas.width * 0.015, p = $('camPos').value;
         const x = p.endsWith('l') ? m : canvas.width - w - m;
         const y = p.startsWith('t') ? m : canvas.height - h - m;
-        ctx.drawImage(camera, x, y, w, h);
+        drawCamera(ctx, camera, x, y, w, h);
         ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, canvas.width / 640); ctx.strokeRect(x, y, w, h);
       }
-    } else contain(camera);
+    } else {
+      const k = Math.min(canvas.width / camera.videoWidth, canvas.height / camera.videoHeight);
+      const w = camera.videoWidth * k, h = camera.videoHeight * k;
+      drawCamera(ctx, camera, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    }
     track?.requestFrame?.();
   };
   draw();
@@ -81,6 +155,7 @@ async function start() {
   if (!navigator.mediaDevices || !window.MediaRecorder) return status('Bu tarayıcı kayıt yapamıyor. Güncel Chrome veya Edge kullanın.');
   if (want.screen && !navigator.mediaDevices.getDisplayMedia) return status('Bu cihaz ekran kaydını desteklemiyor (mobil tarayıcılar gibi). “Ekran” seçimini kaldırın.');
   starting = true; $('startBtn').disabled = true;
+  stopCamTest();
   const streams = [], cleanups = [];
   const cleanup = () => { cleanups.forEach(f => f()); streams.forEach(s => s.getTracks().forEach(t => t.stop())); };
   try {
@@ -90,10 +165,9 @@ async function start() {
       streams.push(display);
     }
     if (want.camera || want.mic) {
-      const dev = id => $(id).value ? { deviceId: { exact: $(id).value } } : {};
       user = await navigator.mediaDevices.getUserMedia({
-        video: want.camera ? { ...dev('camDevice'), width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-        audio: want.mic ? { ...dev('micDevice'), echoCancellation: true, noiseSuppression: true } : false,
+        video: want.camera ? cameraConstraints() : false,
+        audio: want.mic ? { ...deviceChoice('micDevice'), echoCancellation: true, noiseSuppression: true } : false,
       });
       streams.push(user);
       listDevices();
@@ -168,6 +242,7 @@ function setRecordingUI(on) {
   for (const id of ['pauseBtn', 'markBtn', 'stopBtn']) $(id).disabled = !on;
   $('floatBtn').disabled = !on || !('documentPictureInPicture' in window);
   for (const id of ['useScreen', 'useCamera', 'useMic', 'useSystem', 'micDevice', 'camDevice', 'fileInput']) $(id).disabled = on;
+  $('camTestBtn').disabled = on;
   $('pauseBtn').textContent = 'Duraklat';
 }
 
@@ -205,14 +280,14 @@ function stop() {
 
 async function openFloating() {
   if (!rec) return;
-  const win = await documentPictureInPicture.requestWindow({ width: 320, height: 130 });
+  const win = await documentPictureInPicture.requestWindow({ width: 320, height: 160 });
   if (!rec) return win.close();
   rec.pip = win;
   win.document.body.style.cssText = 'margin:0;padding:10px;background:#18202a;color:#fff;font:14px system-ui;text-align:center';
   const time = win.document.createElement('div');
   time.id = 't'; time.style.cssText = 'font:600 20px monospace;margin-bottom:8px';
   win.document.body.append(time);
-  for (const [label, fn] of [['✂ Kes (Ctrl+B)', mark], ['Duraklat/Devam', togglePause], ['■ Bitir', stop]]) {
+  for (const [label, fn] of [['✂ Kes (Ctrl+B)', mark], ['Duraklat/Devam', togglePause], ['■ Bitir', stop], ['🔍 +', () => setZoom(zoom() + 0.2)], ['🔍 −', () => setZoom(zoom() - 0.2)]]) {
     const b = win.document.createElement('button');
     b.textContent = label; b.onclick = fn; b.style.cssText = 'margin:2px;padding:6px';
     win.document.body.append(b);

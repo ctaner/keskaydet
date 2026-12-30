@@ -29,3 +29,4 @@ button[aria-pressed="true"]{background:#1d4f91;border-color:var(--acc)}
 #headCut{position:absolute;top:0;width:30px;height:28px;padding:0;background:#ff4d4f;border-color:#ff4d4f;border-radius:50%}
 progress{width:100%}
 #status{color:#ffd33d;min-height:1.5em}
+#preview{touch-action:none;cursor:grab;user-select:none}
