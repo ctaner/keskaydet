@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KesKaydet — Ekran, Kamera ve Ses Kaydedici</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
+</head>
+<body>
+<header>
+  <h1>✂️ KesKaydet</h1>
+  <p>Ekran, kamera ve ses kaydı · <kbd>Ctrl</kbd>+<kbd>B</kbd> ile kes · MP4 indir. Her şey tarayıcınızda işlenir, hiçbir yere yüklenmez.</p>
+</header>
+<main>
+  <section class="card" id="setup">
+    <h2>1. Kayıt</h2>
+    <div class="row">
+      <label><input type="checkbox" id="useScreen" checked> Ekran</label>
+      <label><input type="checkbox" id="useCamera" checked> Kamera</label>
+      <label><input type="checkbox" id="useMic" checked> Mikrofon</label>
+      <label><input type="checkbox" id="useSystem" checked> Sistem / sekme sesi</label>
+    </div>
+    <div class="row">
+      <label>Kamera konumu <select id="camPos"><option value="br">Sağ alt</option><option value="bl">Sol alt</option><option value="tr">Sağ üst</option><option value="tl">Sol üst</option></select></label>
+      <label>Kamera boyutu <input type="range" id="camSize" min="10" max="45" value="22"></label>
+      <label>Mikrofon aygıtı <select id="micDevice"><option value="">Varsayılan</option></select></label>
+      <label>Kamera aygıtı <select id="camDevice"><option value="">Varsayılan</option></select></label>
+    </div>
+    <div class="row">
+      <button id="startBtn" class="primary">● Kaydı başlat</button>
+      <button id="pauseBtn" disabled>Duraklat</button>
+      <button id="markBtn" disabled>✂ Kesme noktası (Ctrl+B)</button>
+      <button id="floatBtn" disabled>Yüzen kontrol paneli</button>
+      <button id="stopBtn" class="danger" disabled>■ Bitir</button>
+      <span id="timer">00:00.0</span>
+    </div>
+    <p class="hint">Sistem sesi için paylaşım penceresinde “Sesi de paylaş” kutusunu işaretleyin. Başka bir pencerede çalışırken kesme noktası koymak için <b>yüzen kontrol panelini</b> açıp ona tıklayın; web sayfaları arka plandayken klavye kısayolu alamaz.</p>
+    <div id="preview" hidden></div>
+    <p class="hint">veya elinizdeki bir videoyu kesin: <input type="file" id="fileInput" accept="video/*"></p>
+  </section>
+
+  <section class="card" id="editor" hidden>
+    <h2>2. Kes ve indir</h2>
+    <video id="player" playsinline></video>
+    <div id="timeline" title="Tıklayın: konuma git ve parçayı seç"><div id="segments"></div><div id="playhead"></div></div>
+    <div class="row">
+      <button id="playBtn">▶ Oynat (Boşluk)</button>
+      <button id="splitBtn">✂ Böl (Ctrl+B)</button>
+      <button id="deleteBtn">🗑 Seçili parçayı at / geri al (Del)</button>
+      <button id="undoBtn">↶ Geri al (Ctrl+Z)</button>
+      <span id="timeInfo"></span>
+    </div>
+    <p class="hint">← → : 1 sn · Shift + ← → : 0,1 sn. Üstü çizili parçalar oynatılmaz ve dışa aktarılmaz.</p>
+    <div class="row">
+      <label>Çözünürlük <select id="res"><option value="1920">En fazla 1080p (1920 px)</option><option value="1280">En fazla 720p (1280 px)</option><option value="0">Özgün</option></select></label>
+      <button id="exportBtn" class="primary">⬇ MP4 indir</button>
+      <button id="rawBtn">Ham kaydı indir</button>
+      <progress id="progress" max="1" value="0" hidden></progress>
+    </div>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
