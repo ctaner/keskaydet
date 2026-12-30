@@ -1,7 +1,4 @@
-import {
-  Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat, WebMOutputFormat,
-  VideoSampleSink, AudioSampleSink, VideoSampleSource, AudioSampleSource, canEncodeVideo, canEncodeAudio, QUALITY_HIGH,
-} from 'mediabunny';
+import { openEditor, handleKey, split, pause as pausePlayer, onDownloaded, dirty, exporting } from './editor.js';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('status').textContent = msg; };
@@ -77,10 +74,10 @@ function compose(screen, camera) {
 }
 
 async function start() {
-  if (starting || rec) return;
+  if (starting || rec || exporting) return;
   const want = { screen: $('useScreen').checked, camera: $('useCamera').checked, mic: $('useMic').checked, system: $('useSystem').checked };
   if (!want.screen && !want.camera) return status('En az ekran veya kamerayı seçin.');
-  if (unsaved && !confirm('İndirilmemiş kayıt silinecek. Devam edilsin mi?')) return;
+  if ((unsaved || dirty) && !confirm('İndirilmemiş kayıt silinecek. Devam edilsin mi?')) return;
   if (!navigator.mediaDevices || !window.MediaRecorder) return status('Bu tarayıcı kayıt yapamıyor. Güncel Chrome veya Edge kullanın.');
   if (want.screen && !navigator.mediaDevices.getDisplayMedia) return status('Bu cihaz ekran kaydını desteklemiyor (mobil tarayıcılar gibi). “Ekran” seçimini kaldırın.');
   starting = true; $('startBtn').disabled = true;
@@ -153,7 +150,7 @@ async function start() {
     session.since = performance.now();
     session.stopTimer = ticker(updateTimer, 100);
     rec = session;
-    player.pause();
+    pausePlayer();
     $('editor').hidden = true;
     $('preview').replaceChildren(visual); $('preview').hidden = false;
     if (visual.tagName === 'VIDEO') visual.play();
@@ -224,282 +221,10 @@ async function openFloating() {
   updateTimer();
 }
 
-/* ---------- Düzenleyici ---------- */
-const player = $('player');
-let source = null;         // { blob, duration }
-let segments = [];         // { start, end, keep }
-let selected = 0;
-let history = [];
-let exporting = false;
-
-const openInput = blob => new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
-
-// MediaRecorder çıktısında süre/arama dizini yoktur; yeniden paketleyip aranabilir yapar.
-async function makeSeekable(blob) {
-  const input = openInput(blob);
-  try {
-    const format = blob.type.includes('mp4') ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat();
-    const output = new Output({ format, target: new BufferTarget() });
-    const conversion = await Conversion.init({ input, output, showWarnings: false });
-    if (!conversion.isValid || conversion.discardedTracks.length) return blob;
-    await conversion.execute();
-    return new Blob([output.target.buffer], { type: blob.type });
-  } finally { input.dispose(); }
-}
-
-async function openEditor(blob, marks = [], fallbackDuration = 0) {
-  status('Video hazırlanıyor…');
-  try { blob = await makeSeekable(blob); } catch (e) { console.warn(e); }
-  let duration = fallbackDuration;
-  const input = openInput(blob);
-  try {
-    if (!await input.getPrimaryVideoTrack()) throw new Error('görüntü izi yok');
-    duration = await input.computeDuration();
-  } catch (e) {
-    return status('Video açılamadı: ' + e.message);
-  } finally { input.dispose(); }
-
-  if (player.src) URL.revokeObjectURL(player.src);
-  source = { blob, duration };
-  player.src = URL.createObjectURL(blob);
-  const points = [0, ...marks.filter(m => m > 0.1 && m < duration - 0.1), duration];
-  segments = [];
-  for (let i = 1; i < points.length; i++)
-    if (points[i] - points[i - 1] > 0.05) segments.push({ start: points[i - 1], end: points[i], keep: true });
-    else if (segments.length) segments.at(-1).end = points[i];
-  selected = 0; history = [];
-  $('editor').hidden = false;
-  render();
-  status('Hazır. Oynatma çizgisini istediğiniz yere getirip Ctrl+B ile bölün.');
-  $('editor').scrollIntoView({ behavior: 'smooth' });
-}
-
-function render() {
-  if (!source) return;
-  $('segments').replaceChildren(...segments.map((s, i) => {
-    const d = document.createElement('div');
-    d.className = 'seg' + (s.keep ? '' : ' off') + (i === selected ? ' sel' : '');
-    d.style.left = `${s.start / source.duration * 100}%`;
-    d.style.width = `${(s.end - s.start) / source.duration * 100}%`;
-    return d;
-  }));
-  renderTime();
-}
-
-function renderTime() {
-  if (!source) return;
-  const kept = segments.reduce((a, s) => a + (s.keep ? s.end - s.start : 0), 0);
-  $('playhead').style.left = `${Math.min(100, player.currentTime / source.duration * 100)}%`;
-  $('timeInfo').textContent = `${fmt(player.currentTime)} / ${fmt(source.duration)} · çıktı: ${fmt(kept)}`;
-}
-
-const segmentAt = t => { const i = segments.findIndex(s => t < s.end); return i < 0 ? segments.length - 1 : i; };
-const snapshot = () => history.push(JSON.stringify(segments));
-
-function split() {
-  if (!source) return;
-  const t = player.currentTime, i = segmentAt(t), s = segments[i];
-  if (t - s.start < 0.05 || s.end - t < 0.05) return status('Parça sınırına çok yakın.');
-  snapshot();
-  segments.splice(i, 1, { ...s, end: t }, { ...s, start: t });
-  selected = i + 1;
-  status(`Bölündü: ${fmt(t)}`);
-  render();
-}
-
-function toggleKeep() {
-  if (!segments[selected]) return;
-  snapshot();
-  segments[selected].keep = !segments[selected].keep;
-  render();
-}
-
-function undo() {
-  if (!history.length) return;
-  segments = JSON.parse(history.pop());
-  selected = Math.min(selected, segments.length - 1);
-  render();
-}
-
-function seek(t) {
-  player.currentTime = Math.max(0, Math.min(source.duration, t));
-  selected = segmentAt(player.currentTime);
-  render();
-}
-
-function togglePlay() {
-  if (!source) return;
-  if (!player.paused) return player.pause();
-  const last = segments.findLast(s => s.keep);
-  if (last && player.currentTime >= last.end - 0.05) player.currentTime = segments.find(s => s.keep).start;
-  player.play();
-}
-
-// Oynatırken atılan parçaları atla.
-function frame() {
-  if (source && !player.paused) {
-    const t = player.currentTime;
-    if (!segments[segmentAt(t)].keep) {
-      const next = segments.find(s => s.keep && s.start >= t);
-      if (next) player.currentTime = next.start; else player.pause();
-    }
-    renderTime();
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-player.addEventListener('seeked', renderTime);
-player.addEventListener('play', () => { $('playBtn').textContent = '❚❚ Durdur (Boşluk)'; });
-player.addEventListener('pause', () => { $('playBtn').textContent = '▶ Oynat (Boşluk)'; });
-player.addEventListener('click', togglePlay);
-
-$('timeline').addEventListener('pointerdown', e => {
-  const move = ev => {
-    const r = $('timeline').getBoundingClientRect();
-    seek((ev.clientX - r.left) / r.width * source.duration);
-  };
-  move(e);
-  $('timeline').setPointerCapture(e.pointerId);
-  $('timeline').onpointermove = move;
-  $('timeline').onpointerup = $('timeline').onpointercancel = () => { $('timeline').onpointermove = null; };
-});
-
-/* ---------- MP4 dışa aktarma ---------- */
-async function ensureAac(channels, sampleRate) {
-  const opts = { numberOfChannels: channels, sampleRate, bitrate: 160_000 };
-  if (await canEncodeAudio('aac', opts)) return;
-  const { registerAacEncoder } = await import('./vendor/mediabunny-aac-encoder.min.mjs');
-  registerAacEncoder();
-}
-
-async function renderMp4(blob, ranges, maxSide, onProgress) {
-  const input = openInput(blob);
-  let output;
-  try {
-    const vTrack = await input.getPrimaryVideoTrack();
-    const aTrack = await input.getPrimaryAudioTrack();
-    const w = await vTrack.getDisplayWidth(), h = await vTrack.getDisplayHeight();
-    const scale = maxSide ? Math.min(1, maxSide / Math.max(w, h)) : 1;
-    const width = Math.round(w * scale / 2) * 2, height = Math.round(h * scale / 2) * 2;
-    if (!await canEncodeVideo('avc', { width, height }))
-      throw new Error('Tarayıcınız bu boyutta H.264 üretemiyor. Daha düşük çözünürlük seçin veya güncel Chrome/Edge kullanın.');
-
-    output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-    const video = new VideoSampleSource({ codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2, transform: { width, height, fit: 'contain' } });
-    output.addVideoTrack(video, { frameRate: 30 });
-    let audio;
-    if (aTrack) {
-      await ensureAac(await aTrack.getNumberOfChannels(), await aTrack.getSampleRate());
-      audio = new AudioSampleSource({ codec: 'aac', bitrate: 160_000 });
-      output.addAudioTrack(audio);
-    }
-    await output.start();
-
-    const total = ranges.reduce((a, r) => a + r.end - r.start, 0);
-    const videoJob = async () => {
-      const sink = new VideoSampleSink(vTrack);
-      const first = await vTrack.getFirstTimestamp();
-      let frameNo = 0, offset = 0;
-      for (const r of ranges) {
-        offset += r.end - r.start;
-        const count = Math.round(offset * 30) - frameNo;   // toplamda kayma olmasın
-        const times = Array.from({ length: count }, (_, i) => Math.max(first, r.start + i / 30));
-        for await (const sample of sink.samplesAtTimestamps(times)) {
-          const t = frameNo++ / 30;
-          if (!sample) continue;
-          sample.setTimestamp(t);
-          sample.setDuration(1 / 30);
-          await video.add(sample);
-          sample.close();
-          onProgress(t / total);
-        }
-      }
-      video.close();
-    };
-    const audioJob = async () => {
-      if (!audio) return;
-      const sink = new AudioSampleSink(aTrack);
-      let offset = 0;
-      for (const r of ranges) {
-        for await (const sample of sink.samples(r.start, r.end)) {
-          const rate = sample.sampleRate;
-          const from = Math.max(0, Math.round((r.start - sample.timestamp) * rate));
-          const to = Math.min(sample.numberOfFrames, Math.round((r.end - sample.timestamp) * rate));
-          if (to > from) {
-            const part = sample.trim(from, to);
-            part.setTimestamp(offset + Math.max(0, sample.timestamp + from / rate - r.start));
-            await audio.add(part);
-            part.close();
-          }
-          sample.close();
-        }
-        offset += r.end - r.start;
-      }
-      audio.close();
-    };
-    await Promise.all([videoJob(), audioJob()]);
-    await output.finalize();
-    return new Blob([output.target.buffer], { type: 'video/mp4' });
-  } catch (e) {
-    await output?.cancel().catch(() => {});
-    throw e;
-  } finally { input.dispose(); }
-}
-
-function download(blob, ext) {
-  const a = document.createElement('a');
-  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  a.href = URL.createObjectURL(blob);
-  a.download = `kayit-${d}.${ext}`;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-}
-
-async function exportMp4() {
-  if (!source || exporting) return;
-  const ranges = segments.filter(s => s.keep).map(s => ({ start: s.start, end: s.end }));
-  // yan yana duran parçaları birleştir
-  for (let i = ranges.length - 1; i > 0; i--)
-    if (Math.abs(ranges[i].start - ranges[i - 1].end) < 1e-6) { ranges[i - 1].end = ranges[i].end; ranges.splice(i, 1); }
-  if (!ranges.length) return status('Tüm parçalar atılmış; aktarılacak bir şey yok.');
-  exporting = true;
-  const locked = ['exportBtn', 'startBtn', 'fileInput'];
-  locked.forEach(id => { $(id).disabled = true; });
-  $('progress').hidden = false; $('progress').value = 0;
-  player.pause();
-  status('MP4 oluşturuluyor… Bu sekmeyi açık tutun.');
-  try {
-    const mp4 = await renderMp4(source.blob, ranges, Number($('res').value), p => { $('progress').value = p; });
-    download(mp4, 'mp4');
-    unsaved = false;
-    status(`MP4 indirildi (${(mp4.size / 1048576).toFixed(1)} MB).`);
-  } catch (e) {
-    console.error(e);
-    status('Dışa aktarma başarısız: ' + e.message);
-  } finally {
-    exporting = false;
-    locked.forEach(id => { $(id).disabled = false; });
-    $('progress').hidden = true;
-  }
-}
-
 /* ---------- Olaylar ---------- */
 function onKey(e) {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.code === 'KeyB') {
-    e.preventDefault();
-    if (!e.repeat) rec ? mark() : split();
-    return;
-  }
-  if (rec || !source || exporting || /^(INPUT|SELECT)$/.test(e.target.tagName)) return;
-  if (mod && e.code === 'KeyZ') { e.preventDefault(); undo(); }
-  else if (mod || e.altKey) return;
-  else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
-  else if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); toggleKeep(); }
-  else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-    e.preventDefault();
-    seek(player.currentTime + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.1 : 1));
-  }
+  if (!rec) return handleKey(e);
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyB') { e.preventDefault(); if (!e.repeat) mark(); }
 }
 document.addEventListener('keydown', onKey);
 // Odak düğmede kalırsa Boşluk hem düğmeyi hem oynatmayı tetiklemesin.
@@ -510,17 +235,13 @@ $('stopBtn').onclick = stop;
 $('pauseBtn').onclick = togglePause;
 $('markBtn').onclick = mark;
 $('floatBtn').onclick = () => openFloating().catch(e => status('Panel açılamadı: ' + e.message));
-$('playBtn').onclick = togglePlay;
-$('splitBtn').onclick = split;
-$('deleteBtn').onclick = toggleKeep;
-$('undoBtn').onclick = undo;
-$('exportBtn').onclick = exportMp4;
-$('rawBtn').onclick = () => { if (source) { download(source.blob, source.blob.type.includes('mp4') ? 'mp4' : source.blob.type.includes('webm') ? 'webm' : 'video'); unsaved = false; } };
+$('rawBtn').addEventListener('click', () => { unsaved = false; });
+onDownloaded(() => { unsaved = false; });
 $('fileInput').onchange = async e => {
   const file = e.target.files[0];
   e.target.value = '';
-  if (!file || (unsaved && !confirm('İndirilmemiş kayıt silinecek. Devam edilsin mi?'))) return;
+  if (!file || ((unsaved || dirty) && !confirm('İndirilmemiş çalışma silinecek. Devam edilsin mi?'))) return;
   unsaved = false;
   await openEditor(file);
 };
-window.addEventListener('beforeunload', e => { if (rec || unsaved) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (rec || unsaved || dirty) { e.preventDefault(); e.returnValue = ''; } });

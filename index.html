@@ -11,7 +11,7 @@
 <body>
 <header>
   <h1>✂️ KesKaydet</h1>
-  <p>Ekran, kamera ve ses kaydı · <kbd>Ctrl</kbd>+<kbd>B</kbd> ile kes · MP4 indir. Her şey tarayıcınızda işlenir, hiçbir yere yüklenmez.</p>
+  <p>Ekran, kamera ve ses kaydı · <kbd>S</kbd> veya ✂ ile kes · MP4 indir. Her şey tarayıcınızda işlenir, hiçbir yere yüklenmez.</p>
 </header>
 <main>
   <section class="card" id="setup">
@@ -42,23 +42,33 @@
   </section>
 
   <section class="card" id="editor" hidden>
-    <h2>2. Kes ve indir</h2>
-    <video id="player" playsinline></video>
-    <div id="timeline" title="Tıklayın: konuma git ve parçayı seç"><div id="segments"></div><div id="playhead"></div></div>
-    <div class="row">
-      <button id="playBtn">▶ Oynat (Boşluk)</button>
-      <button id="splitBtn">✂ Böl (Ctrl+B)</button>
-      <button id="deleteBtn">🗑 Seçili parçayı at / geri al (Del)</button>
-      <button id="undoBtn">↶ Geri al (Ctrl+Z)</button>
-      <span id="timeInfo"></span>
-    </div>
-    <p class="hint">← → : 1 sn · Shift + ← → : 0,1 sn. Üstü çizili parçalar oynatılmaz ve dışa aktarılmaz.</p>
-    <div class="row">
-      <label>Çözünürlük <select id="res"><option value="1920">En fazla 1080p (1920 px)</option><option value="1280">En fazla 720p (1280 px)</option><option value="0">Özgün</option></select></label>
+    <div class="row top">
+      <h2>2. Düzenle ve indir</h2>
+      <span class="grow"></span>
+      <label>Çözünürlük <select id="res"><option value="1920">En fazla 1080p</option><option value="1280">En fazla 720p</option><option value="0">Özgün</option></select></label>
+      <button id="rawBtn">Ham kayıt</button>
       <button id="exportBtn" class="primary">⬇ MP4 indir</button>
-      <button id="rawBtn">Ham kaydı indir</button>
-      <progress id="progress" max="1" value="0" hidden></progress>
     </div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <div id="screen"><video id="player" playsinline muted></video></div>
+    <div class="row transport"><button id="playBtn" title="Oynat / durdur (Boşluk)">▶</button><span id="timeInfo"></span></div>
+    <div class="row toolbar">
+      <button id="undoBtn" title="Geri al (Ctrl+Z)">↶</button>
+      <button id="redoBtn" title="Yinele (Ctrl+Y)">↷</button>
+      <button id="splitBtn" title="Oynatma çizgisinden kes (S veya Ctrl+B)">✂ Kes</button>
+      <button id="razorBtn" aria-pressed="false" title="Makas modu: tıkladığınız yerden keser (C)">🔪 Makas modu</button>
+      <button id="deleteBtn" title="Seçili parçayı sil (Del)">🗑 Sil</button>
+      <button id="linkBtn" aria-pressed="true" title="Açıkken video ve ses birlikte kesilir, taşınır, silinir">🔗 Video+ses bağlı</button>
+      <button id="magnetBtn" aria-pressed="true" title="Açıkken silinen parçanın boşluğu kapanır">🧲 Mıknatıs</button>
+      <button id="muteBtn" aria-pressed="false" title="Ses katmanını kapat">🔇 Sesi kapat</button>
+      <span class="grow"></span>
+      <label title="Ctrl + fare tekerleği">🔍 <input type="range" id="zoom" min="0" max="100" value="60"></label>
+    </div>
+    <div id="tlWrap">
+      <div id="tlScroll"><canvas id="tl" height="160"></canvas><div id="tlSpace"></div></div>
+      <button id="headCut" title="Buradan kes">✂</button>
+    </div>
+    <p class="hint"><b>Kesmek:</b> kırmızı çizgiyi sürükleyin, üzerindeki ✂ düğmesine (veya <kbd>S</kbd>) basın. <b>Silmek:</b> parçaya tıklayıp <kbd>Del</kbd>. <b>Kısaltmak:</b> parçanın kenarından sürükleyin. <b>Taşımak:</b> parçayı tutup sürükleyin. ← → bir kare, Shift ile 1 sn. Yalnızca sesi veya videoyu düzenlemek için 🔗 bağlantısını kapatın.</p>
   </section>
   <p id="status" role="status"></p>
 </main>

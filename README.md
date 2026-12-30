@@ -1,6 +1,6 @@
 # KesKaydet
 
-Tarayıcıda ekran + kamera + ses kaydı, `Ctrl+B` ile kesme ve MP4 indirme. Sunucu yoktur; video cihazdan çıkmaz.
+Tarayıcıda ekran + kamera + ses kaydı, iki katmanlı (video + ses) zaman çizelgesinde kesme ve MP4 indirme. Sunucu yoktur; video cihazdan çıkmaz.
 
 ## GitHub Pages'te yayınlama
 1. GitHub'da `keskaydet` adlı yeni, **Public** bir depo açın.
@@ -11,11 +11,13 @@ Tarayıcıda ekran + kamera + ses kaydı, `Ctrl+B` ile kesme ve MP4 indirme. Sun
 ## Kısayollar
 | Tuş | İşlev |
 |---|---|
-| Ctrl/Cmd + B | Kayıtta kesme noktası; düzenlemede böl |
-| Del | Seçili parçayı at / geri getir |
-| Ctrl + Z | Geri al |
+| S, B veya Ctrl/Cmd+B | Oynatma çizgisinden kes (kayıtta: Ctrl+B kesme noktası) |
+| C | Makas modu |
+| Del | Seçili parçayı sil |
+| Ctrl+Z / Ctrl+Y | Geri al / yinele |
 | Boşluk | Oynat / durdur |
-| ← → (Shift) | 1 sn (0,1 sn) ilerle |
+| ← → (Shift) | 1 kare (1 sn) |
+| Ctrl + tekerlek | Zaman çizelgesini yakınlaştır |
 
 ## Tarayıcı notları
 - En iyi: güncel masaüstü Chrome veya Edge. Yüzen kontrol paneli yalnızca Chromium tabanlı tarayıcılarda vardır.
